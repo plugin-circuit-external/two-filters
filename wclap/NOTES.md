@@ -2,7 +2,7 @@
 
 A WCLAP port of [Two Filters](https://github.com/baconpaul/two-filters) by Paul Walker (BaconPaul), release v1.0.0. It is not an
 official build. The original's own code is under the MIT licence. The built plugin also has sst-basic-blocks and sst-filters, under
-the GPL-3.0 or later, and in its editor JUCE, under the AGPL-3.0.
+the GPL-3.0 or later, and JUCE, under the AGPL-3.0: all of it in the editor, in the engine's half juce_core, for the user's files.
 
 Build: `scripts/build-port.sh ../two-filters` in `circuit-forge`, with the submodules listed in `.github/workflows/wclap.yml`.
 The original's JUCE isn't needed.
