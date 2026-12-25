@@ -92,6 +92,10 @@ struct PluginEditor : jcmp::WindowPanel, sst::jucegui::screens::ScreenHolder<Plu
     void showAboutScreen();
     void doLoadPatch();
     void doSavePatch();
+#ifdef __EMSCRIPTEN__
+    void importPatch(const juce::File &);
+    void savePatchAs(const juce::String &name);
+#endif
     void postPatchChange(const std::string &displayName);
     void resetToDefault();
     void setPatchNameDisplay();

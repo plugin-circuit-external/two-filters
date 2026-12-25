@@ -41,6 +41,7 @@ struct PresetManager
 
     void rescanUserPresets();
 
+    static bool isPreset(const std::string &fileContents);
     void loadInit(Patch &p, Engine::mainToAudioQueue_T &);
     void loadUserPresetDirect(Patch &, Engine::mainToAudioQueue_T &, const fs::path &p);
     void loadFactoryPreset(Patch &, Engine::mainToAudioQueue_T &, const std::string &cat,

@@ -802,8 +802,80 @@ void PluginEditor::showAboutScreen()
     displayModalOverlay(std::make_unique<AboutScreen>(*this));
 }
 
+#ifdef __EMSCRIPTEN__
+/*
+ * In a page the user can't put files into the patches folder, and a download asks for no name. So
+ * loading a file adds it to the folder, and saving asks for a name, fills the folder and downloads.
+ */
+static fs::path patchFileFor(const fs::path &folder, const juce::String &name)
+{
+    juce::String legal;
+    for (auto p = name.getCharPointer(); !p.isEmpty(); ++p)
+        if (*p >= 32 && *p != 127 && !juce::String("/\\:*?\"<>|").containsChar(*p))
+            legal << juce::String::charToString(*p);
+    legal = legal.trimCharactersAtStart("~. ").trimEnd();
+    while (legal.getNumBytesAsUTF8() > 240) // file systems allow 255 with the extension
+        legal = legal.dropLastCharacters(1).trimEnd();
+    if (legal.isEmpty())
+        legal = "Untitled";
+    return folder / (legal + PATCH_EXTENSION).toStdString();
+}
+
+void PluginEditor::importPatch(const juce::File &file)
+{
+    auto contents = file.loadFileAsString();
+    if (!presets::PresetManager::isPreset(contents.toStdString()))
+        return;
+
+    auto name = file.getFileName();
+    if (name.endsWithIgnoreCase(PATCH_EXTENSION))
+        name = name.dropLastCharacters((int)strlen(PATCH_EXTENSION));
+    auto to = patchFileFor(presetManager->userPatchesPath, name);
+    file.copyFileTo(juce::File(to.u8string()));
+    presetManager->rescanUserPresets();
+    presetManager->loadUserPresetDirect(patchCopy, mainToAudio, to);
+}
+
+void PluginEditor::savePatchAs(const juce::String &name)
+{
+    auto to = patchFileFor(presetManager->userPatchesPath, name);
+    auto stem = to.filename().u8string();
+    setPatchNameTo(stem.substr(0, stem.size() - strlen(PATCH_EXTENSION)));
+    presetManager->saveUserPresetDirect(patchCopy, to);
+    setPatchNameDisplay();
+    presetDataBinding->setDirtyState(false);
+    repaint();
+
+    fileChooser = std::make_unique<juce::FileChooser>("Save Patch", juce::File(to.u8string()),
+                                                      juce::String("*") + PATCH_EXTENSION);
+    fileChooser->launchAsync(juce::FileBrowserComponent::canSelectFiles |
+                                 juce::FileBrowserComponent::saveMode,
+                             [saved = juce::File(to.u8string())](const juce::FileChooser &c)
+                             {
+                                 if (c.getResult() != juce::File())
+                                     saved.copyFileTo(c.getResult());
+                             });
+}
+#endif
+
 void PluginEditor::doSavePatch()
 {
+#ifdef __EMSCRIPTEN__
+    auto *window = new juce::AlertWindow("Save Patch", {}, juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor("name", juce::String::fromUTF8(patchCopy.name));
+    window->addButton("Save", 1, juce::KeyPress(juce::KeyPress::returnKey));
+    window->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+    window->enterModalState(true,
+                            juce::ModalCallbackFunction::create(
+                                [w = juce::Component::SafePointer(this), window](int result)
+                                {
+                                    if (w && result == 1)
+                                        w->savePatchAs(window->getTextEditorContents("name"));
+                                }),
+                            true);
+    window->getTextEditor("name")->grabKeyboardFocus();
+    return;
+#endif
     auto svP = presetManager->userPatchesPath;
     if (strcmp(patchCopy.name, "Init") != 0)
     {
@@ -862,6 +934,10 @@ void PluginEditor::doLoadPatch()
             {
                 return;
             }
+#ifdef __EMSCRIPTEN__
+            w->importPatch(result[0]);
+            return;
+#endif
             auto loadPath = fs::path{result[0].getFullPathName().toStdString()};
             w->presetManager->loadUserPresetDirect(w->patchCopy, w->mainToAudio, loadPath);
         });

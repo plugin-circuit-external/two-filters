@@ -169,6 +169,17 @@ void PresetManager::saveUserPresetDirect(Patch &patch, const fs::path &pt)
 }
 #endif
 
+bool PresetManager::isPreset(const std::string &contents)
+{
+    TiXmlDocument doc;
+    doc.Parse(contents.c_str());
+    auto root = doc.FirstChildElement("patch");
+    int version;
+    return root && root->Attribute("id") && strcmp(root->Attribute("id"), Patch::id) == 0 &&
+           root->QueryIntAttribute("version", &version) == TIXML_SUCCESS &&
+           root->FirstChildElement("params");
+}
+
 void PresetManager::loadUserPresetDirect(Patch &patch, Engine::mainToAudioQueue_T &mainToAudio,
                                          const fs::path &p)
 {
@@ -177,6 +188,9 @@ void PresetManager::loadUserPresetDirect(Patch &patch, Engine::mainToAudioQueue_
         return;
     std::stringstream buffer;
     buffer << t.rdbuf();
+
+    if (!isPreset(buffer.str()))
+        return; // fromState would reset the patch
 
     patch.fromState(buffer.str());
 

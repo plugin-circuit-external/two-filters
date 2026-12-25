@@ -28,11 +28,17 @@
 #include "sst/plugininfra/patch-support/patch_base_clap_adapter.h"
 #include "sst/plugininfra/cpufeatures.h"
 
+#if !TWOFILTERS_WEB_EDITOR
 #include "sst/clap_juce_shim/clap_juce_shim.h"
+#endif
 
 #include "sst/basic-blocks/modulators/TransportClapAdapter.h"
 
+#if TWOFILTERS_WEB_EDITOR
+#include "web-editor.h"
+#else
 #include "ui/plugin-editor.h"
+#endif
 
 #include <clapwrapper/vst3.h>
 
@@ -50,7 +56,11 @@ static constexpr clap::helpers::CheckingLevel checkLevel = clap::helpers::Checki
 
 using plugHelper_t = clap::helpers::Plugin<misLevel, checkLevel>;
 
-struct TwoFilters : public plugHelper_t, sst::clap_juce_shim::EditorProvider
+struct TwoFilters : public plugHelper_t
+#if !TWOFILTERS_WEB_EDITOR
+    ,
+                    sst::clap_juce_shim::EditorProvider
+#endif
 {
     TwoFilters(const clap_host *h) : plugHelper_t(getDescriptor(), h)
     {
@@ -58,8 +68,12 @@ struct TwoFilters : public plugHelper_t, sst::clap_juce_shim::EditorProvider
 
         engine->clapHost = h;
 
+#if TWOFILTERS_WEB_EDITOR
+        webEditor = std::make_unique<web::WebEditor>(*engine);
+#else
         clapJuceShim = std::make_unique<sst::clap_juce_shim::ClapJuceShim>(this);
         clapJuceShim->setResizable(true);
+#endif
     }
     virtual ~TwoFilters() {}
 
@@ -74,7 +88,31 @@ struct TwoFilters : public plugHelper_t, sst::clap_juce_shim::EditorProvider
         return true;
     }
 
+#if TWOFILTERS_WEB_EDITOR
+    bool init() noexcept override
+    {
+        webEditor->init(_host.host());
+        return true;
+    }
+    bool startProcessing() noexcept override
+    {
+        webEditor->startProcessing();
+        return true;
+    }
+    void onMainThread() noexcept override
+    {
+        engine->onMainThread();
+        webEditor->update();
+    }
+    bool implementsTimerSupport() const noexcept override { return true; }
+    void onTimer(clap_id timerId) noexcept override
+    {
+        if (webEditor->isTimer(timerId))
+            webEditor->update();
+    }
+#else
     void onMainThread() noexcept override { engine->onMainThread(); }
+#endif
 
     bool implementsAudioPorts() const noexcept override { return true; }
     uint32_t audioPortsCount(bool isInput) const noexcept override { return 1; }
@@ -110,6 +148,9 @@ struct TwoFilters : public plugHelper_t, sst::clap_juce_shim::EditorProvider
 
     clap_process_status process(const clap_process *process) noexcept override
     {
+#if TWOFILTERS_WEB_EDITOR
+        webEditor->beginProcess(process->out_events);
+#endif
         auto useFeedback = engine->patch.routingNode.feedbackPower > 0.5;
         auto useNoise = engine->patch.routingNode.noisePower > 0.5;
         auto useOS = engine->overSampling;
@@ -158,6 +199,10 @@ struct TwoFilters : public plugHelper_t, sst::clap_juce_shim::EditorProvider
 #undef CWNS
         }
 
+#if TWOFILTERS_WEB_EDITOR
+        if (webEditor->endProcess(process->frames_count))
+            _host.requestCallback();
+#endif
         return CLAP_PROCESS_CONTINUE;
     }
 
@@ -251,6 +296,17 @@ struct TwoFilters : public plugHelper_t, sst::clap_juce_shim::EditorProvider
     bool implementsState() const noexcept override { return true; }
     bool stateSave(const clap_ostream *ostream) noexcept override
     {
+#if TWOFILTERS_WEB_EDITOR
+        if (webEditor->ownsEngine(isActive()))
+        {
+            webEditor->drain();
+            engine->prepForStream();
+            auto saved = sst::plugininfra::patch_support::patchToOutStream(engine->patch, ostream);
+            engine->readyForStream = false;
+            return saved;
+        }
+#endif
+        engine->readyForStream = false; // a late answer to an earlier save may have set it
         engine->mainToAudio.push({Engine::MainToAudioMsg::SEND_PREP_FOR_STREAM});
         if (_host.canUseParams())
             _host.paramsRequestFlush();
@@ -283,6 +339,10 @@ struct TwoFilters : public plugHelper_t, sst::clap_juce_shim::EditorProvider
 
         presets::PresetManager::sendEntirePatchToAudio(*patchCopy, engine->mainToAudio,
                                                        patchCopy->name, _host.host());
+#if TWOFILTERS_WEB_EDITOR
+        if (webEditor->ownsEngine(isActive()))
+            webEditor->drain();
+#endif
         if (_host.canUseParams())
         {
             _host.paramsRescan(CLAP_PARAM_RESCAN_VALUES);
@@ -323,10 +383,81 @@ struct TwoFilters : public plugHelper_t, sst::clap_juce_shim::EditorProvider
             handleEvent(nextEvent);
         }
 
+#if TWOFILTERS_WEB_EDITOR
+        if (webEditor->flush(out, isActive()))
+            _host.requestCallback();
+#else
         engine->processUIQueue(out);
+#endif
     }
 
   public:
+#if TWOFILTERS_WEB_EDITOR
+    std::unique_ptr<web::WebEditor> webEditor;
+
+    static web::WebEditor &editorOf(const clap_plugin *p)
+    {
+        return *static_cast<TwoFilters *>(p->plugin_data)->webEditor;
+    }
+
+    // clap.gui for the webview API: the page shows the editor, which zooms itself and asks for its
+    // size
+    static const clap_plugin_gui *webGui()
+    {
+        static const clap_plugin_gui gui{
+            [](const clap_plugin *, const char *api, bool isFloating)
+            { return !isFloating && strcmp(api, CLAP_WINDOW_API_WEBVIEW) == 0; },
+            [](const clap_plugin *, const char **api, bool *isFloating)
+            {
+                *api = CLAP_WINDOW_API_WEBVIEW;
+                *isFloating = false;
+                return true;
+            },
+            [](const clap_plugin *, const char *api, bool isFloating)
+            { return !isFloating && strcmp(api, CLAP_WINDOW_API_WEBVIEW) == 0; },
+            [](const clap_plugin *p) { editorOf(p).close(); },
+            [](const clap_plugin *, double) { return false; },
+            [](const clap_plugin *p, uint32_t *w, uint32_t *h)
+            {
+                *w = editorOf(p).width;
+                *h = editorOf(p).height;
+                return true;
+            },
+            [](const clap_plugin *) { return false; },
+            [](const clap_plugin *, clap_gui_resize_hints *) { return false; },
+            [](const clap_plugin *p, uint32_t *w, uint32_t *h)
+            {
+                *w = editorOf(p).width;
+                *h = editorOf(p).height;
+                return true;
+            },
+            [](const clap_plugin *p, uint32_t w, uint32_t h)
+            { return w == editorOf(p).width && h == editorOf(p).height; },
+            [](const clap_plugin *, const clap_window *) { return true; },
+            [](const clap_plugin *, const clap_window *) { return false; },
+            [](const clap_plugin *, const char *){},
+            [](const clap_plugin *) { return true; },
+            [](const clap_plugin *) { return true; }};
+        return &gui;
+    }
+
+    static const clap_plugin_webview *webView()
+    {
+        static const clap_plugin_webview view{
+            [](const clap_plugin *, char *uri, uint32_t capacity) -> int32_t
+            {
+                static constexpr char page[] = "/ui/index.html";
+                if (uri && capacity > 0)
+                    snprintf(uri, capacity, "%s", page);
+                return sizeof(page);
+            },
+            [](const clap_plugin *, const char *, char *, uint32_t, const clap_ostream *)
+            { return false; }, // the host serves the bundle
+            [](const clap_plugin *p, const void *data, uint32_t size)
+            { return editorOf(p).receive(data, size); }};
+        return &view;
+    }
+#else
     bool implementsGui() const noexcept override { return clapJuceShim != nullptr; }
     std::unique_ptr<sst::clap_juce_shim::ClapJuceShim> clapJuceShim;
     ADD_SHIM_IMPLEMENTATION(clapJuceShim)
@@ -389,6 +520,7 @@ struct TwoFilters : public plugHelper_t, sst::clap_juce_shim::EditorProvider
         }
         return true;
     }
+#endif
 
     static uint32_t vst3_getNumMIDIChannels(const clap_plugin *plugin, uint32_t note_port)
     {
@@ -407,6 +539,12 @@ struct TwoFilters : public plugHelper_t, sst::clap_juce_shim::EditorProvider
             static clap_plugin_as_vst3 v3p{vst3_getNumMIDIChannels, vst3_supportedNoteExpressions};
             return &v3p;
         }
+#if TWOFILTERS_WEB_EDITOR
+        if (strcmp(id, CLAP_EXT_GUI) == 0)
+            return webGui();
+        if (strcmp(id, CLAP_EXT_WEBVIEW) == 0)
+            return webView();
+#endif
 
         return nullptr;
     }

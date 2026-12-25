@@ -48,6 +48,12 @@ inline std::string fileTrunc(const std::string &f)
     return f;
 }
 
+#if TWOFILTERS_NO_LOG // the engine logs on the audio thread
+#define SQLOG(...)
+#define SQLOGFMT(...)
+#define SQLOG_ERR(...)
+#define SQLOG_UNIMPL
+#else
 #define SQLOG(...)                                                                                 \
     std::cout << fileTrunc(__FILE__) << ":" << __LINE__ << " " << __VA_ARGS__ << std::endl;
 
@@ -61,6 +67,7 @@ inline std::string fileTrunc(const std::string &f)
 #define SQLOG_UNIMPL                                                                               \
     std::cout << fileTrunc(__FILE__) << ":" << __LINE__ << " Unimplemented " << __func__           \
               << std::endl;
+#endif
 
 #define SQLOG_ONCE(...)                                                                            \
     {                                                                                              \

@@ -1,0 +1,24 @@
+title = "Two Filters"
+description = "Two filters with feedback, two step sequencers and fixed modulation paths"
+authors = ["Paul Walker (BaconPaul)"]
+license = "MIT"
+own = ["resources/factory_patches", "resources/TwoFiltersIcon.png"]
+
+[upstream]
+repository = "https://github.com/baconpaul/two-filters"
+commit = "b6d9bd3da5f8fa1db42cc6521a3d47b6cc4cbfa9"
+changes = "Built for WebAssembly, with the editor as a separate web module."
+
+[[component]]
+name = "strnatcmp"
+license = "Zlib"
+url = "https://github.com/sourcefrog/natsort"
+paths = ["libs/sst/sst-plugininfra/libs/strnatcmp"]
+notice = ["libs/sst/sst-plugininfra/libs/strnatcmp/sst/plugininfra/strnatcmp.h"]
+
+[[component]]
+name = "TinyXML"
+license = "Zlib"
+url = "https://sourceforge.net/projects/tinyxml"
+paths = ["libs/sst/sst-plugininfra/libs/tinyxml"]
+notice = ["libs/sst/sst-plugininfra/libs/tinyxml/include/tinyxml/tinyxml.h"]

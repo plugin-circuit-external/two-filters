@@ -37,16 +37,20 @@ struct FilterCurve : juce::Component
     int repaintReq{0}, lastRepaintReq{0};
     FilterCurve(FilterPanel &p) : panel(p)
     {
+#if !TWOFILTERS_NO_THREADS
         thread = std::make_unique<std::thread>([this]() { run(); });
+#endif
     }
     ~FilterCurve()
     {
+#if !TWOFILTERS_NO_THREADS
         running = false;
         {
             std::unique_lock<std::mutex> l(sendM);
             sendCV.notify_one();
         }
         thread->join();
+#endif
     }
 
     void run()
@@ -84,60 +88,65 @@ struct FilterCurve : juce::Component
             }
             if (running && nur != lur)
             {
-                float lco, lre, lmo;
-                sst::filtersplusplus::FilterModel lmodel;
-                sst::filtersplusplus::ModelConfig lconfig;
-
-                {
-                    std::unique_lock<std::mutex> l(dataM);
-
-                    nur = updateRequest;
-                    lur = nur;
-
-                    lco = co;
-                    lre = res;
-                    lmo = morph;
-                    lmodel = snapModel;
-                    lconfig = snapConfig;
-                }
-                if (lmodel == sst::filtersplusplus::FilterModel::None)
-                {
-                    {
-                        std::unique_lock<std::mutex> l(dataM);
-                        cX.clear();
-                        cY.clear();
-                        cX.push_back(0.5);
-                        cX.push_back(5.0);
-                        cY.push_back(0.0);
-                        cY.push_back(0.0);
-
-                        repaintReq++;
-                    }
-                }
-                else
-                {
-                    if (sst::filtersplusplus::Filter::coefficientsExtraIsBipolar(lmodel, lconfig,
-                                                                                 0))
-                        lmo = lmo * 2 - 1;
-
-                    auto par = sst::filters::FilterPlotParameters();
-                    par.freqSmoothOctaves = 1.0 / 36.0;
-                    auto crv = plotter.plotFilterMagnitudeResponse(lmodel, lconfig, lco, lre, lmo,
-                                                                   0, 0, par);
-                    auto tcX = crv.first;
-                    for (auto &x : tcX)
-                        x = (x > 0 ? log10(x) : 0);
-
-                    {
-                        std::unique_lock<std::mutex> l(dataM);
-                        cX = tcX;
-                        cY = crv.second;
-                        repaintReq++;
-                    }
-                }
+                lur = updateCurve();
             }
             lastWait = std::chrono::high_resolution_clock::now();
         }
+    }
+
+    int updateCurve()
+    {
+        int lur;
+        float lco, lre, lmo;
+        sst::filtersplusplus::FilterModel lmodel;
+        sst::filtersplusplus::ModelConfig lconfig;
+
+        {
+            std::unique_lock<std::mutex> l(dataM);
+
+            lur = updateRequest;
+
+            lco = co;
+            lre = res;
+            lmo = morph;
+            lmodel = snapModel;
+            lconfig = snapConfig;
+        }
+        if (lmodel == sst::filtersplusplus::FilterModel::None)
+        {
+            {
+                std::unique_lock<std::mutex> l(dataM);
+                cX.clear();
+                cY.clear();
+                cX.push_back(0.5);
+                cX.push_back(5.0);
+                cY.push_back(0.0);
+                cY.push_back(0.0);
+
+                repaintReq++;
+            }
+        }
+        else
+        {
+            if (sst::filtersplusplus::Filter::coefficientsExtraIsBipolar(lmodel, lconfig, 0))
+                lmo = lmo * 2 - 1;
+
+            auto par = sst::filters::FilterPlotParameters();
+            par.freqSmoothOctaves = 1.0 / 36.0;
+            auto crv =
+                plotter.plotFilterMagnitudeResponse(lmodel, lconfig, lco, lre, lmo, 0, 0, par);
+            auto tcX = crv.first;
+            for (auto &x : tcX)
+                x = (x > 0 ? log10(x) : 0);
+
+            {
+                std::unique_lock<std::mutex> l(dataM);
+                cX = tcX;
+                cY = crv.second;
+                repaintReq++;
+            }
+        }
+        return lur;
     }
 
     bool showDragEdit{false};
@@ -410,10 +419,15 @@ struct FilterCurve : juce::Component
     }
 
     int idleCount{0};
+    int curveRequest{0};
     void onIdle()
     {
         if (idleCount == 0)
         {
+#if TWOFILTERS_NO_THREADS
+            if (curveRequest != updateRequest)
+                curveRequest = updateCurve();
+#endif
             bool rp{false};
             {
                 std::unique_lock<std::mutex> l(dataM);
