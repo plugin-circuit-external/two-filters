@@ -22,3 +22,28 @@ license = "Zlib"
 url = "https://sourceforge.net/projects/tinyxml"
 paths = ["libs/sst/sst-plugininfra/libs/tinyxml"]
 notice = ["libs/sst/sst-plugininfra/libs/tinyxml/include/tinyxml/tinyxml.h"]
+
+# Its file headers say "version 3 or later"
+[[component]]
+name = "sst-filters"
+license = "GPL-3.0-or-later"
+url = "https://github.com/surge-synthesizer/sst-filters"
+revision = "8ec6dabef9a14eebbbd41d807200f5b0b6c98b53"
+paths = ["libs/sst/sst-filters"]
+
+[[component]]
+name = "Ladder filter by Miller Puckette (bob~)"
+license = "BSD-2-Clause"
+url = "https://github.com/ddiakopoulos/MoogLadders"
+note = "modified, in sst-filters"
+paths = ["libs/sst/sst-filters/include/sst/filters/VintageLadders.h"]
+notice = ["libs/sst/sst-filters/include/sst/filters/VintageLadders.h:83-102"]
+
+# In the same file, which says "Original implementation: Victor Lazzarini for CSound5"
+[[component]]
+name = "Ladder filter by Victor Lazzarini, from Csound 5"
+license = "LGPL-2.1-or-later"
+url = "https://github.com/csound/csound"
+copyright = ["Copyright (c) Victor Lazzarini, 2004"]
+note = "modified, in sst-filters"
+notice = ["wclap/licenses/LGPL-2.1.txt"]

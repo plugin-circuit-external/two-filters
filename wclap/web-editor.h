@@ -188,10 +188,13 @@ struct WebEditor
                     gestures.insert(m.paramId);
                 else if (m.action == ToAudio::END_EDIT)
                     gestures.erase(m.paramId);
-                // The host hears of other edits as parameter events
+                // The host hears of an automatable parameter's edits as parameter events
                 changed = changed || m.action == ToAudio::SET_FILTER_MODEL ||
                           m.action == ToAudio::SEND_PATCH_NAME ||
-                          m.action == ToAudio::SET_PARAM_WITHOUT_NOTIFYING;
+                          m.action == ToAudio::SET_PARAM_WITHOUT_NOTIFYING ||
+                          (m.action == ToAudio::SET_PARAM &&
+                           !(engine.patch.paramMap.at(m.paramId)->meta.flags &
+                             CLAP_PARAM_IS_AUTOMATABLE));
             }
             if (hostParams)
                 hostParams->request_flush(host);

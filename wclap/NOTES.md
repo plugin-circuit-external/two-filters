@@ -1,8 +1,8 @@
 # Two Filters
 
 A WCLAP port of [Two Filters](https://github.com/baconpaul/two-filters) by Paul Walker (BaconPaul), release v1.0.0. It is not an
-official build. The original's own code is under the MIT licence; it uses sst-basic-blocks and sst-filters, which are under the
-GPL-3.0, so the built plugin as a whole is too.
+official build. The original's own code is under the MIT licence. The built plugin also has sst-basic-blocks and sst-filters, under
+the GPL-3.0 or later, and in its editor JUCE, under the AGPL-3.0.
 
 Build: `scripts/build-port.sh ../two-filters` in `circuit-forge`, with the submodules listed in `.github/workflows/wclap.yml`.
 The original's JUCE isn't needed.
@@ -34,6 +34,10 @@ The sound was compared with the unchanged original, built natively for ARM and f
 filter configurations. Most renders are identical to the bit, and the presets differ by -100 dB or less from one of the two, except
 "Hats or Claves You Decide" with -74 dB. The 12 configurations of the Tri-pole filter differ more, by about as much as the original's
 own ARM and Intel builds differ from each other.
+
+The cause is `_mm_rsqrt_ps`/`_mm_rsqrt_ss`, a rough approximation that ARM and Intel calculate differently; simde calculates it
+exactly in WebAssembly. The Tri-pole filter uses it inside its feedback, the noise generator as a gain. With exact `rsqrt` and
+`rcp`, musl's maths and denormals kept, the native original is identical to the module in all 230 renders.
 
 ## What doesn't
 
